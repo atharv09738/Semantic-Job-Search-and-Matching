@@ -1,0 +1,27 @@
+# Core
+pandas>=2.0
+numpy>=1.24
+pyarrow>=14.0
+tqdm>=4.66
+
+# Vector store (local mode works without Docker; set QDRANT_URL for a server)
+qdrant-client>=1.9
+
+# Lexical search
+rank-bm25>=0.2.2
+
+# OpenAI API (embeddings + LLM reranker). Works without it: the pipeline
+# falls back to local models below.
+openai>=1.30
+
+# Local fallback embedder + cross-encoder reranker (CPU-friendly)
+sentence-transformers>=2.7
+torch
+
+# API + demo UI
+fastapi>=0.110
+uvicorn>=0.29
+streamlit>=1.35
+
+# Dev / eval
+pytest>=8.0
