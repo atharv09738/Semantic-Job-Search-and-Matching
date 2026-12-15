@@ -1,114 +1,116 @@
-# 🔍 JobMatch Search Engine
+<div align="center">
 
-**Layer 2 of 3 — the retrieval engine of the JobMatch system.**
+# 🔍 jobmatch-engine
 
-Keyword + semantic hybrid search over job postings — REST API + web UI.
-This is the engine the JobMatch Agent loads through `ENGINE_ROOT`, and the
-ranking the Eval Harness measures with retrieval metrics.
+**Hybrid semantic search over job postings — the retrieval core of the JobMatch suite**
 
-> **Part of the JobMatch system — three repos, one product.**
-> ① [jobmatch-agent](https://github.com/atharv09738/jobmatch-agent) — the conversational product · ② **this repo — the engine** · ③ [jobmatch-llm-eval-harness](https://github.com/atharv09738/jobmatch-llm-eval-harness) — the quality gate
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-REST_API-009485?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-Web_UI-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![Qdrant](https://img.shields.io/badge/Qdrant-local_mode-DC382D)](https://qdrant.tech/)
 
-## The system in one picture
+**The JobMatch suite** — [🤖 jobmatch-agent](https://github.com/atharv09738/jobmatch-agent) · **🔍 jobmatch-engine (you are here)** · [🧪 jobmatch-evals](https://github.com/atharv09738/jobmatch-evals)
 
+*search smarter, not harder* ⭐
+
+</div>
+
+---
+
+## What this is
+
+**jobmatch-engine** is a semantic + keyword search engine over job postings, served as a REST API and a small web UI. It combines dense vector search (Qdrant) with BM25 keyword search, fuses the two rankings with Reciprocal Rank Fusion (RRF), reranks the top candidates with a cross-encoder, and can personalise results from a user's liked jobs. It runs fully local — no cloud database and no API key required — and it is the retrieval backend that [🤖 jobmatch-agent](https://github.com/atharv09738/jobmatch-agent) talks to and [🧪 jobmatch-evals](https://github.com/atharv09738/jobmatch-evals) measures.
+
+```mermaid
+flowchart LR
+    U(["👤 User"]) -->|"chat :8502"| AG["🤖 Agent API :8010<br/>MatchReport JSON"]
+    AG -->|"search tool"| SE["🔍 Search API :8000<br/>hybrid dense + BM25 → RRF<br/>→ cross-encoder rerank"]
+    SE --> DB[("Qdrant local store")]
+    EV["🧪 Evals<br/>48 golden cases · judge · CI gate"] -.->|"scorecard"| AG
+
+    style SE stroke-width:4px
 ```
- ┌─────────────────────────────────────────┐
- │ ① jobmatch-agent                        │
- │ chat · persistent preferences ·         │
- │ validated MatchReport                   │
- └──────────────────┬──────────────────────┘
-                    │ loads the engine via ENGINE_ROOT
-                    ▼
- ┌─────────────────────────────────────────┐
- │ ② jobmatch-search-engine  ◀── YOU ARE   │
- │ dense (Qdrant) + BM25 · RRF fusion ·    │
- │ cross-encoder rerank · personalisation  │
- └──────────────────┬──────────────────────┘
-                    │ ranked results
-                    ▼
- ┌─────────────────────────────────────────┐
- │ ③ jobmatch-llm-eval-harness             │
- │ 48 golden cases · LLM judge ·           │
- │ P@5 / MRR / compliance · CI gate        │
- └─────────────────────────────────────────┘
-```
+
+**You are here:** the search engine. The agent above calls this API through its `search_jobs` tool; the eval harness scores both.
+
+---
 
 ## ✨ Features
 
-- 🔎 Keyword + semantic search over job postings
-- 🔗 Hybrid fusion — dense vectors (Qdrant) + BM25, merged with RRF
-- 🎯 Cross-encoder reranking on the fused candidates
-- 👍 Personalisation — like jobs, and results re-rank toward your taste
-- ⚡ FastAPI REST API
-- 🖥️ Streamlit web UI
-- 🧰 One-command index builder
+- 🔎 **Hybrid retrieval** — dense embeddings (sentence-transformers MiniLM, 384-dim) + BM25 keyword search over the same corpus
+- 🔗 **RRF fusion** — one ranking from two retrievers, no score-scale tuning needed
+- 🎯 **Cross-encoder reranking** — `cross-encoder/ms-marco-MiniLM-L-6-v2` rescoring of the fused top-k
+- 👍 **Personalisation** — like jobs, get a preference vector; future searches re-rank toward what you liked
+- ⚡ **FastAPI REST API** — `/search`, `/health`, `/likes`, interactive Swagger docs at `/docs`
+- 🖥️ **Streamlit web UI** — talks to the API over HTTP (so UI and API never fight over the local Qdrant store)
+- 🧰 **One-command index builder** — `prepare_data.py` + `build_index.py` take raw CSV to a searchable index
+- 🔌 **Optional OpenAI embeddings** — set `OPENAI_API_KEY` to switch from the local MiniLM fallback to `text-embedding-3-small`; nothing else changes
 
-## 🧰 Technologies Used
+## 🛠️ Tech Stack
 
-| Category | Technology | Role in this layer |
-|---|---|---|
-| Language | Python 3.10+ | the whole engine |
-| Dense retrieval | Qdrant (`qdrant-client`, local mode — no Docker needed; set `QDRANT_URL` for a server) | vector index over posting embeddings |
-| Embeddings | sentence-transformers locally; OpenAI embeddings API optionally | dense vectors for postings and queries |
-| Lexical retrieval | rank-bm25 (BM25Okapi) | keyword scoring |
-| Fusion | Reciprocal Rank Fusion (RRF) — custom implementation | merges the dense and BM25 candidate lists |
-| Reranking | CrossEncoder (sentence-transformers, CPU-friendly) | re-scores the fused candidates (~230 ms warm) |
-| Deep-learning runtime | PyTorch | runs the transformer models |
-| Personalisation | custom like-store + re-ranking | results drift toward the jobs you liked |
-| API | FastAPI + Uvicorn | REST API on port 8000 (`/search`, `/likes`, interactive Swagger docs) |
-| UI | Streamlit | search demo UI on port 8501 |
-| Data handling | pandas · NumPy · PyArrow · tqdm | corpus prep, embedding batches, index stats |
-| Testing | pytest | unit tests (`test_units.py`) |
+| Layer | Tool |
+|---|---|
+| Language | Python 3.11 |
+| API | FastAPI + Uvicorn |
+| UI | Streamlit |
+| Vector store | Qdrant (local embedded mode) |
+| Embeddings | sentence-transformers `all-MiniLM-L6-v2` (local) or OpenAI `text-embedding-3-small` |
+| Reranker | sentence-transformers `cross-encoder/ms-marco-MiniLM-L-6-v2` |
+| Keyword retrieval | BM25 (local pickle postings) |
 
 ## 📦 Setup (one time)
 
-Clone both repos (Job Agent + Search Engine) into the same folder first.
+> Clone **both** repos into the same folder first — the sample postings CSV ships with the agent repo.
+> - 🤖 [jobmatch-agent](https://github.com/atharv09738/jobmatch-agent)
+> - 🔍 **jobmatch-engine** (this repo)
 
-```bash
-cd job-search-engine
+```powershell
+cd jobmatch-engine
 pip install -r requirements.txt
-copy ..\job-agent\data\postings.csv data\
+
+# bring in the shared 60-posting sample corpus from the agent repo
+copy ..\jobmatch-agent\data\postings.csv data\
+
 python scripts\prepare_data.py --sample 60
 python scripts\build_index.py
 ```
 
-💡 If `python` is not recognized → use `py` instead.
-
-The corpus — `data/postings.csv` — lives in the agent repo and is copied
-here, so both layers rank the exact same 60 postings the harness labels.
+💡 If `'python'` is not recognized → use `py` instead.
 
 ## 🚀 Run
 
 **Terminal 1 — API:**
 
-```bash
-cd job-search-engine
+```powershell
+cd jobmatch-engine
 python -m uvicorn app.api:app --port 8000
 ```
 
 **Terminal 2 — UI:**
 
-```bash
-cd job-search-engine
+```powershell
+cd jobmatch-engine
 python -m streamlit run app\streamlit_app.py
 ```
 
-👉 Open http://localhost:8501 in the browser. 🎉
+👉 Open <http://localhost:8501> in the browser. 🎉
+
+> ⚠️ **Start the API first.** The UI runs in *API mode* — it calls `http://localhost:8000` over HTTP and shows the indexed doc count in its sidebar. This is deliberate: the embedded Qdrant store (`data\qdrant`) allows only **one** process at a time, so the UI and the agent go through the API instead of opening the store directly.
 
 ## 🌐 Ports
 
 | Service | Port | Link |
 |---|---|---|
-| 🔍 Search API | 8000 | http://localhost:8000/docs |
-| 🔎 Search UI | 8501 | http://localhost:8501 |
-| 🤖 Agent API (JobMatch Agent) | 8010 | http://localhost:8010/docs |
-| 💬 Agent UI (JobMatch Agent) | 8502 | http://localhost:8502 |
+| 🔍 Search API (engine) | 8000 | <http://localhost:8000/docs> |
+| 🔎 Search UI (engine) | 8501 | <http://localhost:8501> |
+| 🤖 Agent API (jobmatch-agent) | 8010 | <http://localhost:8010/docs> |
+| 💬 Agent UI (jobmatch-agent) | 8502 | <http://localhost:8502> |
 
 ## 📖 API Docs
 
-👉 http://localhost:8000/docs — full interactive Swagger docs.
+👉 <http://localhost:8000/docs> — full interactive Swagger docs.
 
-## ⚡ Live Example
+### ⚡ Live example
 
 Try it yourself (with the API running):
 
@@ -130,9 +132,7 @@ Real response (measured on the 60-posting sample index):
   "timings_ms": { "hybrid": 11.7, "rerank": 227.6, "personalisation": 0.0, "total": 239.2 },
   "results": [
     {
-      "doc_id": 44,
-      "score": 6.1425,
-      "source": "rerank",
+      "doc_id": 44, "score": 6.1425, "source": "rerank",
       "title": "Entry level software engineer",
       "company": "Verdant Foods",
       "location": "Hyderabad, Telangana, India",
@@ -140,9 +140,7 @@ Real response (measured on the 60-posting sample index):
       "description": "Build backend services for our marketplace. We use Python and AWS, ship weekly..."
     },
     {
-      "doc_id": 24,
-      "score": 5.746,
-      "source": "rerank",
+      "doc_id": 24, "score": 5.746, "source": "rerank",
       "title": "Mid-level software engineer",
       "company": "Copper Junction",
       "location": "Bengaluru, Karnataka, India",
@@ -153,15 +151,12 @@ Real response (measured on the 60-posting sample index):
 }
 ```
 
-💡 The first call after startup includes model loading (~15 s).
-Warm calls like the one above finish in ~240 ms.
+> 💡 **First call vs warm calls.** The first search after startup loads the embedding and reranker models (~15 s). On a **brand-new machine** the very first search also downloads both models from Hugging Face (~175 MB total, cached in `%USERPROFILE%\.cache\huggingface` afterwards) — that can take a few minutes and a client with a short timeout may give up once. Wait for the download to finish and search again; it is a one-time cost. **Warm calls like the one above finish in ~240 ms.**
 
-## 📊 Measured Latency
-
-(60-posting index, `metrics/index_stats.json`)
+## 📊 Measured Latency (60-posting index, `metrics/index_stats.json`)
 
 | Stage | p50 | p95 |
-|---|---|---|
+|---|---:|---:|
 | 🧠 Dense (Qdrant) | 0.4 ms | 1.4 ms |
 | 📝 BM25 | 0.1 ms | 0.1 ms |
 | 🔗 Hybrid fusion (RRF) | 1.3 ms | 1.3 ms |
@@ -180,13 +175,59 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8000/likes" `
 Invoke-RestMethod "http://localhost:8000/search?q=data+scientist&k=5&user=me"
 ```
 
-## 🔗 How this layer connects
+## 📂 Project structure
 
-| Direction | What happens |
+```
+jobmatch-engine/
+  app/
+    api.py            FastAPI wrapper: /search /health /likes
+    streamlit_app.py  web UI (API mode)
+  jobsearch/
+    config.py         env-driven settings (paths, model names)
+    normalize.py      raw CSV -> clean postings
+    prepare.py        chunking + corpus prep
+    embed.py          OpenAI or local MiniLM embedder (same interface)
+    index.py          Qdrant local store + BM25 postings
+    hybrid.py         dense + BM25 retrieval, RRF fusion
+    rerank.py         cross-encoder reranker
+    personalise.py    like-based preference vectors
+    search.py         SearchEngine orchestrator
+  scripts/
+    prepare_data.py   build the sample corpus (--sample N)
+    build_index.py    embed + index everything
+  eval/
+    eval_queries.py   offline eval query sets
+    evaluate.py       retrieval quality evaluation
+  tests/
+    test_units.py     unit tests
+  data/
+    postings.csv      shared corpus (from jobmatch-agent)
+    qdrant/           embedded Qdrant store
+  metrics/
+    index_stats.json  measured latency + index stats
+```
+
+## 🔗 Connecting the suite
+
+- **[🤖 jobmatch-agent](https://github.com/atharv09738/jobmatch-agent)** loads this engine through the `ENGINE_ROOT` environment variable (or calls this API over HTTP). See its README for setup.
+- **[🧪 jobmatch-evals](https://github.com/atharv09738/jobmatch-evals)** scores the ranked output of this engine and the agent against 48 hand-labelled golden cases.
+
+## 🧯 Troubleshooting
+
+| Symptom | Cause & fix |
 |---|---|
-| Upstream data | `data/postings.csv` — the 60-posting corpus shared with the agent |
-| Consumer | the [JobMatch Agent](https://github.com/atharv09738/jobmatch-agent) loads this engine via `ENGINE_ROOT` |
-| Quality gate | the [Eval Harness](https://github.com/atharv09738/jobmatch-llm-eval-harness) scores this ranking: P@5, Recall@5, MRR, Hit@5, latency p50/p95 |
+| `Storage folder ...data\qdrant is already accessed by another instance` / `PermissionError 13` / `AlreadyLocked` | Only **one** process may open the embedded Qdrant store. Close other terminals running this project (`tasklist \| findstr python`, then `taskkill /PID <pid> /F`), keep **one** API terminal running, and let the UI/agent talk to it over HTTP. For true concurrent access, run a Qdrant server (`docker run -p 6333:6333 qdrant/qdrant`) and switch the client to `QdrantClient(url="http://localhost:6333")`. |
+| First search hangs, client shows `ReadTimeout (read timeout=120)` | One-time model download on a fresh machine (~175 MB). Let the API terminal finish, then search again. Clients were bumped to a 300 s timeout; after the cache is warm, responses take ~240 ms. |
+| `Warning: You are sending unauthenticated requests to the HF Hub` | Cosmetic. Downloads still work; optionally `set HF_TOKEN=<token>` for higher rate limits. |
+| `python` is not recognized | Use `py` (Windows Store Python 3.11). |
+| Port already in use | Find the owner: `netstat -ano \| findstr :8000`, then `taskkill /PID <pid> /F`, or start on another port. |
 
 ---
-**JobMatch system** · ① [jobmatch-agent](https://github.com/atharv09738/jobmatch-agent) · ② **jobmatch-search-engine** (this repo) · ③ [jobmatch-llm-eval-harness](https://github.com/atharv09738/jobmatch-llm-eval-harness)
+
+<div align="center">
+
+**JobMatch suite** — [🤖 jobmatch-agent](https://github.com/atharv09738/jobmatch-agent) · **🔍 jobmatch-engine** · [🧪 jobmatch-evals](https://github.com/atharv09738/jobmatch-evals)
+
+⭐ *search smarter, not harder* ⭐
+
+</div>
